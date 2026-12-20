@@ -1,0 +1,60 @@
+services:
+  db:
+    image: public.ecr.aws/docker/library/postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-health}
+      POSTGRES_USER: ${POSTGRES_USER:-health}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-health}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - health_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U ${POSTGRES_USER:-health} -d ${POSTGRES_DB:-health}
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://${POSTGRES_USER:-health}:${POSTGRES_PASSWORD:-health}@db:5432/${POSTGRES_DB:-health}
+      HOST: 0.0.0.0
+      PORT: 3000
+      CORS_ORIGIN: ${PUBLIC_APP_URL:-http://localhost:8080}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      SESSION_COOKIE_NAME: health_session
+      SESSION_TTL_DAYS: 30
+      ENABLE_MOCK_PAY: ${ENABLE_MOCK_PAY:-true}
+      MOCK_SUBSCRIPTION_DAYS: 30
+      LOG_LEVEL: info
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@heng.local}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-change-this-admin-password}
+      ADMIN_SESSION_TTL_HOURS: 12
+      ADMIN_SESSION_COOKIE_NAME: health_admin_session
+    depends_on:
+      db:
+        condition: service_healthy
+    expose:
+      - "3000"
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  health_postgres_data:
