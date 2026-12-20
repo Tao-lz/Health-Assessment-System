@@ -1,0 +1,18 @@
+services:
+  test-db:
+    image: public.ecr.aws/docker/library/postgres:16-alpine
+    environment:
+      POSTGRES_DB: health_test
+      POSTGRES_USER: health
+      POSTGRES_PASSWORD: health
+    ports:
+      - "${HEALTH_TEST_DB_PORT:-55433}:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U health -d health_test
+      interval: 1s
+      timeout: 3s
+      retries: 20

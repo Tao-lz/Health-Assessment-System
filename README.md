@@ -1,5 +1,7 @@
 # 衡光健康测评
 
+[![Quality Gate](https://github.com/Tao-lz/Health-Assessment-System/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Tao-lz/Health-Assessment-System/actions/workflows/ci.yml)
+
 一个可测试、可部署的健康测评网站。前端使用 Vue 3 + TypeScript，后端使用 Node.js + Fastify + TypeScript，数据持久化到 PostgreSQL。
 
 ## 已实现能力
@@ -17,8 +19,8 @@
 - 会员与免费用户共用结果接口，由服务端权限策略选择响应字段
 - 独立管理员账号、Session Cookie、登录限流和操作审计日志
 - `/admin` 会员管理页面，可搜索用户并开通、取消、过期会员
-- 响应式首页、四步测评页、预览结果页、图表完整报告页
-- Fastify 集成测试与 Playwright 浏览器全流程测试
+- 响应式首页、7 步测评页、预览结果页、四维评分与图表完整报告页
+- Vitest 算法与集成测试、Playwright 浏览器全流程测试、GitHub Actions 质量门禁
 
 ## 本地开发
 
@@ -51,32 +53,87 @@ npm run dev
 
 ## 测试
 
+测试采用 Vitest 与 Playwright：
+
+- Vitest：健康评估算法单元测试、Fastify API 集成测试
+- Playwright：真实 Chrome/Chromium 浏览器端到端测试
+- PostgreSQL 16：所有集成测试均运行在真实数据库约束和事务之上
+
+### 一键运行
+
+本机安装 Docker 后，在项目根目录执行：
+
 ```powershell
-npm run typecheck
 npm test
-npm run build
 ```
 
-集成测试需要已迁移的测试数据库：
+该命令会自动完成：
 
-```powershell
-$env:DATABASE_URL="postgres://health:health@localhost:5432/health_test"
-npm run db:migrate
-npm run test:integration
-```
+1. 在独立项目名下启动临时 PostgreSQL 测试容器；
+2. 运行全部算法单元测试；
+3. 执行数据库迁移；
+4. 运行 API 集成测试；
+5. 自动启动 API 与 Vite，运行 Playwright 全流程测试；
+6. 无论成功或失败，都清理临时测试容器。
 
-浏览器测试会自动启动一次性的 API 和 Vite 开发服务。它使用本机 Chrome，不需要额外下载 Playwright 浏览器：
+CI 环境如果已经提供 `TEST_DATABASE_URL`，脚本会直接使用外部测试数据库，不再启动 Docker。
 
-```powershell
-$env:DATABASE_URL="postgres://health:health@localhost:5432/health_test"
-npm run test:e2e
-```
+### 分项与快速检查
 
-完整检查：
+无需数据库的快速检查：
 
 ```powershell
 npm run check
 ```
+
+单独运行：
+
+```powershell
+npm run test:unit
+npm run test:integration
+npm run test:e2e
+```
+
+`test:integration` 和 `test:e2e` 需要可用的 `DATABASE_URL` 或 `TEST_DATABASE_URL`。单独运行前需要执行 `npm run db:migrate`。
+
+### 已覆盖场景
+
+| 范围 | 自动化覆盖 | 为什么覆盖 |
+| --- | --- | --- |
+| 健康评估算法 | 正常计算、保持模式、低 BMI 减重、方向不一致、不合理目标体重、医疗安全标记、上下边界值、缺失字段、非数字、`NaN`、无限值、越界、字符串注入、重复或冲突多选 | 核心计算同时影响健康建议和付费报告，必须在领域层和 API 层都能拒绝坏数据 |
+| 数据校验 | 年龄、身高、体重、目标体重、运动天数、睡眠、压力、含糖饮料、枚举值、未知字段、非法步骤路径 | 防止越界数据、类型混淆、批量赋值和数据库注入进入业务逻辑 |
+| 持久化与恢复 | 分步保存、刷新后恢复、乱序步骤、旧版本重复请求、同值覆盖、未完成提前提交、重复提交 | 用户经常中断和返回，状态机必须保持唯一草稿和一致进度，不能因重试生成多份数据 |
+| 并发更新 | 两个请求使用相同 `expectedRevision` 同时写入，只允许一个成功，另一个返回 `409` | 确保乐观锁来自数据库行锁和事务，不依赖前端单线程假设 |
+| 鉴权差异化 | 非会员结果只包含 `bmi`、`bmiCategory`、`goal`、`warnings`；报文和对象均不包含摄入量、BMR、TDEE、目标日期、曲线、四维评分及建议字段 | 不能先返回完整数据再由前端遮挡，测试直接验证响应字段白名单 |
+| 会员状态与支付 | 模拟支付、重复幂等键、支付后从 `PREVIEW` 变为 `FULL`、管理员取消后恢复 `PREVIEW`、人工恢复后再次完整返回 | 会员状态决定收费内容的可见性和权限变化的实时一致性 |
+| 管理员权限 | 普通用户访问后台返回 `401`，管理员登录、搜索用户、人工调整会员、审计日志写入和退出撤销 | 后台可以授予内容权限，属于高风险入口，必须使用独立会话并留下审计记录 |
+| 浏览器端到端 | 首页、7 步填写、刷新恢复、支付弹窗取消/确认、完整报告、刷新保持会员、管理员登录并取消会员 | 验证前端、Nginx/Vite、API、Cookie、数据库和权限策略在同一真实流程中协同工作 |
+
+### 暂时没有覆盖
+
+| 未覆盖项 | 原因 |
+| --- | --- |
+| 微信、支付宝或 Stripe 真实回调验签、退款、拒付 | 当前产品明确使用模拟支付，没有真实商户密钥；上线接入后应增加签名、重放、金额不一致、退款和订阅过期回调测试 |
+| 多实例、高并发负载和容量测试 | 当前已测单条测评的并发写入，但项目尚无明确 QPS、延迟和数据规模目标；确定部署规格后应使用 k6 等工具压测 |
+| Firefox、Safari 全流程 | 当前 CI 只运行 Chromium/Chrome 控制成本；正式发布前可增加 WebKit/Firefox 项目并覆盖移动设备模拟 |
+| 医学有效性研究 | 当前算法是一般健康信息估算，不是医疗器械或临床诊断；需要医学、法律和真实人群研究后才能验证临床有效性 |
+| 云厂商生产环境冒烟测试 | 尚未绑定具体云账号和域名；Docker 生产编排已在本机验证，公网发布后应增加部署后健康检查和关键流程冒烟测试 |
+
+这些测试按风险选择：优先覆盖健康算法边界、状态一致性、并发、权限隔离和支付状态，因为这些位置的错误会直接影响用户数据、收费内容或健康安全边界。
+
+### 持续集成
+
+GitHub Actions 工作流位于 [`.github/workflows/ci.yml`](.github/workflows/ci.yml)。在推送至 `main` 或创建 Pull Request 时自动执行：
+
+1. Node.js 22 依赖安装；
+2. PostgreSQL 16 测试服务；
+3. TypeScript 与 Vue 类型检查；
+4. Vitest 单元测试；
+5. 生产构建；
+6. Vitest 集成测试与 Playwright 端到端测试；
+7. npm 高危依赖审计。
+
+工作流运行结果会显示在仓库顶部的 Quality Gate 徽章中。
 
 ## 接口
 
@@ -89,9 +146,12 @@ npm run check
 | `GET` | `/assessments/current` | 恢复当前草稿 |
 | `POST` | `/assessments` | 幂等创建或取得草稿 |
 | `GET` | `/assessments/:id` | 取得本人测评 |
-| `PUT` | `/assessments/:id/steps/profile` | 保存性别和目标 |
+| `PUT` | `/assessments/:id/steps/profile` | 保存性别、目标、计划经验和次要改善重点 |
 | `PUT` | `/assessments/:id/steps/body` | 保存身体数据 |
-| `PUT` | `/assessments/:id/steps/activity` | 保存运动频率 |
+| `PUT` | `/assessments/:id/steps/activity` | 保存有氧、力量和步数 |
+| `PUT` | `/assessments/:id/steps/lifestyle` | 保存睡眠、压力、精力与烟酒 |
+| `PUT` | `/assessments/:id/steps/nutrition` | 保存饮食结构 |
+| `PUT` | `/assessments/:id/steps/health` | 保存健康安全标记 |
 | `POST` | `/assessments/:id/submit` | 提交并生成完整结果 |
 | `GET` | `/assessments/:id/result` | 按会员权限返回预览或完整结果 |
 | `POST` | `/pay` | 模拟支付并激活会员，要求 `Idempotency-Key` |

@@ -41,6 +41,17 @@ export interface HealthInput {
   focusAreas: FocusArea[];
 }
 
+export class InvalidHealthInputError extends Error {
+  constructor(
+    public readonly field: string,
+    public readonly reason: 'REQUIRED' | 'TYPE' | 'RANGE' | 'ENUM' | 'DEDUPLICATION',
+    message: string,
+  ) {
+    super(message);
+    this.name = 'InvalidHealthInputError';
+  }
+}
+
 export interface ForecastPoint {
   date: string;
   weightKg: number;
@@ -99,6 +110,127 @@ const addDays = (start: Date, days: number) => {
   date.setUTCDate(date.getUTCDate() + days);
   return date;
 };
+
+function assertValidHealthInput(input: HealthInput): void {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new InvalidHealthInputError('input', 'TYPE', 'Health input must be an object.');
+  }
+
+  const record = input as unknown as Record<string, unknown>;
+  const requireEnum = (field: string, values: readonly string[]) => {
+    const value = record[field];
+    if (typeof value !== 'string') {
+      throw new InvalidHealthInputError(
+        field,
+        value === undefined ? 'REQUIRED' : 'TYPE',
+        `${field} must be a string.`,
+      );
+    }
+    if (!values.includes(value)) {
+      throw new InvalidHealthInputError(
+        field,
+        'ENUM',
+        `${field} contains an unsupported value.`,
+      );
+    }
+  };
+  const requireNumber = (
+    field: string,
+    min: number,
+    max: number,
+    integer = false,
+  ) => {
+    const value = record[field];
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      throw new InvalidHealthInputError(
+        field,
+        value === undefined ? 'REQUIRED' : 'TYPE',
+        `${field} must be a finite number.`,
+      );
+    }
+    if (integer && !Number.isInteger(value)) {
+      throw new InvalidHealthInputError(field, 'TYPE', `${field} must be an integer.`);
+    }
+    if (value < min || value > max) {
+      throw new InvalidHealthInputError(
+        field,
+        'RANGE',
+        `${field} must be between ${min} and ${max}.`,
+      );
+    }
+  };
+  const requireEnumArray = (field: string, values: readonly string[]) => {
+    const value = record[field];
+    if (!Array.isArray(value)) {
+      throw new InvalidHealthInputError(
+        field,
+        value === undefined ? 'REQUIRED' : 'TYPE',
+        `${field} must be an array.`,
+      );
+    }
+    if (value.length === 0) {
+      throw new InvalidHealthInputError(field, 'RANGE', `${field} cannot be empty.`);
+    }
+    if (value.some((item) => typeof item !== 'string' || !values.includes(item))) {
+      throw new InvalidHealthInputError(field, 'ENUM', `${field} contains an unsupported value.`);
+    }
+    if (new Set(value).size !== value.length) {
+      throw new InvalidHealthInputError(
+        field,
+        'DEDUPLICATION',
+        `${field} cannot contain duplicate values.`,
+      );
+    }
+    if (value.includes('NONE') && value.length > 1) {
+      throw new InvalidHealthInputError(
+        field,
+        'ENUM',
+        `${field} cannot combine NONE with other values.`,
+      );
+    }
+  };
+
+  requireEnum('sex', ['MALE', 'FEMALE', 'UNSPECIFIED']);
+  requireEnum('goal', ['LOSE_WEIGHT', 'MAINTAIN', 'GAIN_WEIGHT']);
+  requireNumber('ageYears', 18, 100, true);
+  requireNumber('heightCm', 100, 250);
+  requireNumber('weightKg', 30, 350);
+  requireNumber('targetWeightKg', 30, 350);
+  requireNumber('exerciseDaysPerWeek', 0, 7, true);
+  requireNumber('strengthDaysPerWeek', 0, 7, true);
+  requireEnum('dailyStepsBand', ['LOW', 'MEDIUM', 'HIGH']);
+  requireNumber('sleepHours', 3, 14);
+  requireEnum('sleepQuality', ['POOR', 'FAIR', 'GOOD']);
+  requireNumber('stressLevel', 1, 5, true);
+  requireEnum('energyLevel', ['LOW', 'MEDIUM', 'HIGH']);
+  requireEnum('smokingStatus', ['NEVER', 'OCCASIONAL', 'DAILY']);
+  requireEnum('alcoholFrequency', ['NEVER', 'OCCASIONAL', 'WEEKLY', 'DAILY']);
+  requireEnum('vegetableFruitLevel', ['LOW', 'MEDIUM', 'HIGH']);
+  requireNumber('sugaryDrinksPerWeek', 0, 21, true);
+  requireEnum('breakfastFrequency', ['NEVER', 'SOMETIMES', 'USUALLY', 'DAILY']);
+  requireEnum('proteinIntakeLevel', ['LOW', 'ADEQUATE', 'HIGH', 'UNSURE']);
+  requireEnumArray('healthFlags', [
+    'NONE',
+    'PREGNANCY_OR_BREASTFEEDING',
+    'CHRONIC_DISEASE',
+    'EATING_DISORDER_HISTORY',
+    'ON_MEDICATION',
+    'RECENT_SURGERY',
+  ]);
+  requireEnum('planExperience', [
+    'NONE',
+    'TRIED_NOT_SUSTAINED',
+    'CURRENTLY_CONSISTENT',
+  ]);
+  requireEnumArray('focusAreas', [
+    'NONE',
+    'STRENGTH',
+    'POSTURE',
+    'STRESS',
+    'FLEXIBILITY',
+    'ENERGY',
+  ]);
+}
 
 function activityFactor(days: number): number {
   if (days <= 1) return 1.2;
@@ -508,6 +640,7 @@ export function calculateHealthResult(
   input: HealthInput,
   today = new Date(),
 ): HealthResult {
+  assertValidHealthInput(input);
   const heightMeters = input.heightCm / 100;
   const bmi = input.weightKg / heightMeters ** 2;
   const targetBmi = input.targetWeightKg / heightMeters ** 2;

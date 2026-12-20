@@ -38,6 +38,24 @@ describe.skipIf(!databaseUrl)('assessment API integration', () => {
     await pool.end();
   });
 
+  async function createGuestDraft() {
+    const session = await app.inject({
+      method: 'POST',
+      url: '/api/v1/sessions/guest',
+    });
+    const cookie = session.headers['set-cookie']?.toString().split(';')[0]!;
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/v1/assessments',
+      headers: { cookie },
+    });
+    return {
+      cookie,
+      userId: session.json().user.id as string,
+      assessmentId: created.json().assessment.id as string,
+    };
+  }
+
   it('persists progress, restores it, gates results and activates membership', async () => {
     const session = await app.inject({
       method: 'POST',
@@ -213,7 +231,21 @@ describe.skipIf(!databaseUrl)('assessment API integration', () => {
     expect(submitted.statusCode).toBe(200);
     expect(submitted.json().assessment.status).toBe('COMPLETED');
     expect(submitted.json().presented.accessLevel).toBe('PREVIEW');
-    expect(submitted.json().presented.result.forecastCurve).toBeNull();
+    expect(submitted.json().presented.result).not.toHaveProperty('forecastCurve');
+
+    // Repeated submission returns the existing result instead of creating another one.
+    const duplicateSubmit = await app.inject({
+      method: 'POST',
+      url: `/api/v1/assessments/${assessmentId}/submit`,
+      headers: { cookie },
+      payload: { expectedRevision: 0 },
+    });
+    expect(duplicateSubmit.statusCode).toBe(200);
+    const resultCount = await pool.query<{ count: string }>(
+      'SELECT count(*) FROM assessment_results WHERE assessment_id = $1',
+      [assessmentId],
+    );
+    expect(Number(resultCount.rows[0]?.count)).toBe(1);
 
     const preview = await app.inject({
       method: 'GET',
@@ -226,17 +258,22 @@ describe.skipIf(!databaseUrl)('assessment API integration', () => {
       accessLevel: 'PREVIEW',
       result: {
         bmi: 25.7,
-        recommendedIntake: null,
-        estimatedTargetDate: null,
-        forecastCurve: null,
-        dimensionScores: null,
-        recommendations: null,
       },
       paywall: {
         required: true,
         planCode: 'FULL_REPORT',
       },
     });
+    expect(Object.keys(preview.json().result).sort()).toEqual(
+      ['bmi', 'bmiCategory', 'goal', 'warnings'].sort(),
+    );
+    expect(preview.body).not.toContain('recommendedIntake');
+    expect(preview.body).not.toContain('estimatedTargetDate');
+    expect(preview.body).not.toContain('forecastCurve');
+    expect(preview.body).not.toContain('bmrKcal');
+    expect(preview.body).not.toContain('tdeeKcal');
+    expect(preview.body).not.toContain('dimensionScores');
+    expect(preview.body).not.toContain('recommendations');
 
     const paymentPayload = {
       assessmentId,
@@ -387,5 +424,236 @@ describe.skipIf(!databaseUrl)('assessment API integration', () => {
       headers: { cookie },
     });
     expect(noDraft.json()).toEqual({ assessment: null });
+  });
+
+  it('handles out-of-order steps, stale duplicates and incomplete submission safely', async () => {
+    const { cookie, assessmentId, userId } = await createGuestDraft();
+
+    const earlySubmit = await app.inject({
+      method: 'POST',
+      url: `/api/v1/assessments/${assessmentId}/submit`,
+      headers: { cookie },
+      payload: { expectedRevision: 0 },
+    });
+    expect(earlySubmit.statusCode).toBe(409);
+    expect(earlySubmit.json().error.code).toBe('ASSESSMENT_INCOMPLETE');
+
+    const activityPayload = {
+      exerciseDaysPerWeek: 2,
+      strengthDaysPerWeek: 1,
+      dailyStepsBand: 'LOW',
+      expectedRevision: 0,
+    };
+    const activityFirst = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/assessments/${assessmentId}/steps/activity`,
+      headers: { cookie },
+      payload: activityPayload,
+    });
+    expect(activityFirst.statusCode).toBe(200);
+    expect(activityFirst.json().assessment).toMatchObject({
+      currentStep: 'PROFILE',
+      completedSteps: ['ACTIVITY'],
+      progressPercent: 17,
+      revision: 1,
+    });
+
+    const staleDuplicate = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/assessments/${assessmentId}/steps/activity`,
+      headers: { cookie },
+      payload: activityPayload,
+    });
+    expect(staleDuplicate.statusCode).toBe(409);
+    expect(staleDuplicate.json().error.code).toBe('REVISION_CONFLICT');
+
+    const idempotentReplacement = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/assessments/${assessmentId}/steps/activity`,
+      headers: { cookie },
+      payload: { ...activityPayload, expectedRevision: 1 },
+    });
+    expect(idempotentReplacement.statusCode).toBe(200);
+    expect(idempotentReplacement.json().assessment.revision).toBe(2);
+    expect(idempotentReplacement.json().assessment.completedSteps).toEqual([
+      'ACTIVITY',
+    ]);
+
+    const stillIncomplete = await app.inject({
+      method: 'POST',
+      url: `/api/v1/assessments/${assessmentId}/submit`,
+      headers: { cookie },
+      payload: { expectedRevision: 2 },
+    });
+    expect(stillIncomplete.statusCode).toBe(409);
+
+    const assessmentCount = await pool.query<{ count: string }>(
+      'SELECT count(*) FROM assessments WHERE user_id = $1',
+      [userId],
+    );
+    expect(Number(assessmentCount.rows[0]?.count)).toBe(1);
+  });
+
+  it('allows only one writer when concurrent requests use the same revision', async () => {
+    const { cookie, assessmentId } = await createGuestDraft();
+    const payload = (sex: 'MALE' | 'FEMALE') => ({
+      sex,
+      goal: 'MAINTAIN',
+      planExperience: 'NONE',
+      focusAreas: ['NONE'],
+      expectedRevision: 0,
+    });
+
+    const responses = await Promise.all([
+      app.inject({
+        method: 'PUT',
+        url: `/api/v1/assessments/${assessmentId}/steps/profile`,
+        headers: { cookie },
+        payload: payload('FEMALE'),
+      }),
+      app.inject({
+        method: 'PUT',
+        url: `/api/v1/assessments/${assessmentId}/steps/profile`,
+        headers: { cookie },
+        payload: payload('MALE'),
+      }),
+    ]);
+
+    expect(responses.map((response) => response.statusCode).sort()).toEqual([
+      200, 409,
+    ]);
+    expect(
+      responses.find((response) => response.statusCode === 409)?.json().error
+        .code,
+    ).toBe('REVISION_CONFLICT');
+
+    const stored = await pool.query<{ revision: number; sex: string }>(
+      'SELECT revision, sex FROM assessments WHERE id = $1',
+      [assessmentId],
+    );
+    expect(stored.rows[0]?.revision).toBe(1);
+    expect(['MALE', 'FEMALE']).toContain(stored.rows[0]?.sex);
+  });
+
+  it('rejects out-of-range and injected input without partially changing the draft', async () => {
+    const { cookie, assessmentId } = await createGuestDraft();
+    const profile = {
+      sex: 'FEMALE',
+      goal: 'MAINTAIN',
+      planExperience: 'NONE',
+      focusAreas: ['NONE'],
+      expectedRevision: 0,
+    };
+    const body = {
+      ageYears: 30,
+      heightCm: 165,
+      weightKg: 60,
+      targetWeightKg: 60,
+      expectedRevision: 0,
+    };
+    const activity = {
+      exerciseDaysPerWeek: 2,
+      strengthDaysPerWeek: 1,
+      dailyStepsBand: 'MEDIUM',
+      expectedRevision: 0,
+    };
+    const lifestyle = {
+      sleepHours: 7,
+      sleepQuality: 'FAIR',
+      stressLevel: 3,
+      energyLevel: 'MEDIUM',
+      smokingStatus: 'NEVER',
+      alcoholFrequency: 'NEVER',
+      expectedRevision: 0,
+    };
+    const nutrition = {
+      vegetableFruitLevel: 'MEDIUM',
+      sugaryDrinksPerWeek: 2,
+      breakfastFrequency: 'USUALLY',
+      proteinIntakeLevel: 'ADEQUATE',
+      expectedRevision: 0,
+    };
+    const health = {
+      healthFlags: ['NONE'],
+      expectedRevision: 0,
+    };
+
+    const invalidRequests = [
+      { step: 'profile', payload: { ...profile, sex: 'UNKNOWN' } },
+      {
+        step: 'profile',
+        payload: { ...profile, focusAreas: ['NONE', 'STRESS'] },
+      },
+      { step: 'profile', payload: { ...profile, focusAreas: [] } },
+      { step: 'body', payload: { ...body, ageYears: 17 } },
+      { step: 'body', payload: { ...body, ageYears: '30 OR 1=1' } },
+      { step: 'body', payload: { ...body, heightCm: 99 } },
+      { step: 'body', payload: { ...body, heightCm: '165; DROP TABLE users;' } },
+      { step: 'body', payload: { ...body, weightKg: 350.1 } },
+      { step: 'body', payload: { ...body, weightKg: Number.NaN } },
+      { step: 'body', payload: { ...body, targetWeightKg: 29 } },
+      { step: 'body', payload: { ...body, isAdmin: true } },
+      { step: 'activity', payload: { ...activity, strengthDaysPerWeek: 8 } },
+      {
+        step: 'activity',
+        payload: { ...activity, dailyStepsBand: 'IMPOSSIBLE' },
+      },
+      { step: 'lifestyle', payload: { ...lifestyle, sleepHours: 2.5 } },
+      { step: 'lifestyle', payload: { ...lifestyle, stressLevel: 6 } },
+      { step: 'lifestyle', payload: { ...lifestyle, alcoholFrequency: 'HOURLY' } },
+      { step: 'nutrition', payload: { ...nutrition, sugaryDrinksPerWeek: 22 } },
+      { step: 'nutrition', payload: { ...nutrition, proteinIntakeLevel: 'MAX' } },
+      {
+        step: 'health',
+        payload: { ...health, healthFlags: ['NONE', 'CHRONIC_DISEASE'] },
+      },
+      { step: 'health', payload: { ...health, healthFlags: [] } },
+      { step: 'health', payload: { ...health, healthFlags: ['ON_MEDICATION', 'ON_MEDICATION'] } },
+    ];
+
+    for (const request of invalidRequests) {
+      const response = await app.inject({
+        method: 'PUT',
+        url: `/api/v1/assessments/${assessmentId}/steps/${request.step}`,
+        headers: { cookie },
+        payload: request.payload,
+      });
+      expect(response.statusCode, `${request.step}: ${response.body}`).toBe(400);
+      expect(response.json().error.code).toBe('VALIDATION_ERROR');
+    }
+
+    const invalidStep = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/assessments/${assessmentId}/steps/admin`,
+      headers: { cookie },
+      payload: { expectedRevision: 0 },
+    });
+    expect(invalidStep.statusCode).toBe(400);
+
+    const untouched = await app.inject({
+      method: 'GET',
+      url: `/api/v1/assessments/${assessmentId}`,
+      headers: { cookie },
+    });
+    expect(untouched.statusCode).toBe(200);
+    expect(untouched.json().assessment).toMatchObject({
+      revision: 0,
+      currentStep: 'PROFILE',
+      progressPercent: 0,
+      completedSteps: [],
+      data: {
+        sex: null,
+        ageYears: null,
+        heightCm: null,
+        weightKg: null,
+        exerciseDaysPerWeek: null,
+        healthFlags: [],
+      },
+    });
+
+    const usersTable = await pool.query<{ exists: boolean }>(
+      `SELECT to_regclass('public.users') IS NOT NULL AS exists`,
+    );
+    expect(usersTable.rows[0]?.exists).toBe(true);
   });
 });

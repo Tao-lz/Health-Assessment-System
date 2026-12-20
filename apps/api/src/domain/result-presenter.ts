@@ -48,16 +48,7 @@ export function presentResult(
     bmi: Number(stored.bmi),
     bmiCategory: stored.bmi_category,
     goal,
-    recommendedIntake: null,
-    recommendedIntakeRangeKcal: null,
-    estimatedWeeklyChangeKg: null,
-    estimatedTargetDate: null,
-    forecastCurve: null,
-    bmrKcal: null,
-    tdeeKcal: null,
     warnings: stored.warnings,
-    dimensionScores: null,
-    recommendations: null,
   };
 
   if (!isMember) {

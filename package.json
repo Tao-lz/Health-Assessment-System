@@ -10,11 +10,12 @@
     "dev": "concurrently -n api,web -c green,cyan \"npm run dev -w @health/api\" \"npm run dev -w @health/web\"",
     "build": "npm run build -w @health/api && npm run build -w @health/web",
     "typecheck": "npm run typecheck -w @health/api && npm run typecheck -w @health/web",
-    "test": "npm run test -w @health/api",
+    "test": "node scripts/test-all.mjs",
+    "test:unit": "npm run test -w @health/api",
     "test:integration": "npm run test:integration -w @health/api",
     "test:e2e": "playwright test",
     "db:migrate": "node scripts/migrate.mjs",
-    "check": "npm run typecheck && npm run test && npm run build"
+    "check": "npm run typecheck && npm run test:unit && npm run build"
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",

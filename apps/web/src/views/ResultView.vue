@@ -89,7 +89,7 @@ const recommendationPriorityLabels = {
   LOW: '持续保持',
 } as const;
 
-function formatDate(date: string | null) {
+function formatDate(date: string | null | undefined) {
   if (!date) return '暂无';
   return new Intl.DateTimeFormat('zh-CN', {
     year: 'numeric',
