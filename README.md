@@ -221,7 +221,7 @@ Vercel CLI 部署可以使用 `vercel env pull` 把环境变量下载到本地�
 Install Command:   npm ci --include=dev
 Build Command:     npm run build -w @health/web
 Output Directory:  apps/web/dist
-Function:          api/**/*.ts
+Function:          api/index.ts
 ```
 
 推送 `main` 后 Vercel 自动构建。部署成功后先检查：

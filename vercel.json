@@ -4,17 +4,10 @@
   "installCommand": "npm ci --include=dev",
   "buildCommand": "npm run build -w @health/web",
   "outputDirectory": "apps/web/dist",
-  "functions": {
-    "api/**/*.ts": {
-      "runtime": "nodejs22.x",
-      "memory": 1024,
-      "maxDuration": 30
-    }
-  },
   "rewrites": [
     {
-      "source": "/api/:path*",
-      "destination": "/api/index?rewritePath=:path*"
+      "source": "/api/(.*)",
+      "destination": "/api/index?rewritePath=$1"
     },
     {
       "source": "/assessment",
