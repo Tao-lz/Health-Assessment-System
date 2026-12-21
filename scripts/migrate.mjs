@@ -8,11 +8,13 @@ import pg from 'pg';
 const { Pool } = pg;
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const migrationDir = path.resolve(currentDir, '..', 'database', 'migrations');
-const databaseUrl = process.env.DATABASE_URL;
+const databaseUrl =
+  process.env.MIGRATION_DATABASE_URL ??
+  process.env.DATABASE_URL ??
+  'postgres://health:health@localhost:5432/health';
 
-if (!databaseUrl) {
-  console.error('DATABASE_URL is required to run migrations.');
-  process.exit(1);
+if (!process.env.MIGRATION_DATABASE_URL && !process.env.DATABASE_URL) {
+  console.log('DATABASE_URL is not set; using the local development default.');
 }
 
 const pool = new Pool({ connectionString: databaseUrl });

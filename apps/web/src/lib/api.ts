@@ -6,6 +6,7 @@ import type {
   Assessment,
   ApiErrorPayload,
   BreakfastFrequency,
+  CurrentAccount,
   DailyStepsBand,
   EnergyLevel,
   FocusArea,
@@ -21,6 +22,10 @@ import type {
 } from '../types';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '/api/v1';
+let ensureSessionPromise: Promise<{
+  user: { id: string; type: 'GUEST' | 'REGISTERED' };
+  expiresAt: string;
+}> | null = null;
 
 export class ApiError extends Error {
   constructor(
@@ -61,11 +66,16 @@ async function request<T>(
 }
 
 export const api = {
-  async ensureSession() {
-    return request<{
+  ensureSession() {
+    if (!ensureSessionPromise) {
+      ensureSessionPromise = request<{
       user: { id: string; type: 'GUEST' | 'REGISTERED' };
       expiresAt: string;
-    }>('/sessions/guest', { method: 'POST' });
+      }>('/sessions/guest', { method: 'POST' }).finally(() => {
+        ensureSessionPromise = null;
+      });
+    }
+    return ensureSessionPromise;
   },
 
   async currentAssessment() {
@@ -73,6 +83,11 @@ export const api = {
       '/assessments/current',
     );
     return payload.assessment;
+  },
+
+  async currentMembership() {
+    const payload = await request<{ account: CurrentAccount }>('/me/membership');
+    return payload.account;
   },
 
   async createAssessment() {

@@ -78,6 +78,10 @@ interface SubscriptionRow {
   expires_at: Date | null;
 }
 
+interface AccountSubscriptionRow extends SubscriptionRow {
+  plan_code: string;
+}
+
 export class AssessmentService {
   constructor(private readonly pool: Pool) {}
 
@@ -385,6 +389,38 @@ export class AssessmentService {
       row.goal!,
       this.hasActiveSubscription(subscriptionQuery.rows[0]),
     );
+  }
+
+  async getCurrentAccount(
+    userId: string,
+    userType: 'GUEST' | 'REGISTERED',
+  ) {
+    const result = await this.pool.query<AccountSubscriptionRow>(
+      `
+        SELECT status, plan_code, starts_at, expires_at
+        FROM subscriptions
+        WHERE user_id = $1
+      `,
+      [userId],
+    );
+    const subscription = result.rows[0];
+    const isActive = this.hasActiveSubscription(subscription);
+    const status =
+      subscription?.status === 'ACTIVE' && !isActive
+        ? 'EXPIRED'
+        : subscription?.status ?? 'INACTIVE';
+
+    return {
+      userId,
+      userType,
+      subscription: {
+        isActive,
+        status,
+        planCode: subscription?.plan_code ?? null,
+        startsAt: subscription?.starts_at?.toISOString() ?? null,
+        expiresAt: subscription?.expires_at?.toISOString() ?? null,
+      },
+    };
   }
 
   private hasActiveSubscription(row: SubscriptionRow | undefined): boolean {

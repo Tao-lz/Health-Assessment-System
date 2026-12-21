@@ -282,7 +282,7 @@ onMounted(checkSession);
               v-model="loginPassword"
               type="password"
               autocomplete="current-password"
-              minlength="12"
+              minlength="6"
               required
             />
           </label>

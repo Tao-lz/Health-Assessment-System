@@ -2,18 +2,20 @@
   "name": "health-assessment-system",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "workspaces": [
     "apps/api",
     "apps/web"
   ],
   "scripts": {
-    "dev": "concurrently -n api,web -c green,cyan \"npm run dev -w @health/api\" \"npm run dev -w @health/web\"",
+    "dev": "node scripts/wait-for-db.mjs && npm run db:migrate && concurrently -n api,web -c green,cyan \"npm run dev -w @health/api\" \"npm run dev -w @health/web\"",
     "build": "npm run build -w @health/api && npm run build -w @health/web",
-    "typecheck": "npm run typecheck -w @health/api && npm run typecheck -w @health/web",
+    "typecheck": "tsc -p tsconfig.vercel.json --noEmit && npm run typecheck -w @health/api && npm run typecheck -w @health/web",
     "test": "node scripts/test-all.mjs",
     "test:unit": "npm run test -w @health/api",
     "test:integration": "npm run test:integration -w @health/api",
     "test:e2e": "playwright test",
+    "acceptance:sessions": "node scripts/create-acceptance-sessions.mjs",
     "db:migrate": "node scripts/migrate.mjs",
     "check": "npm run typecheck && npm run test:unit && npm run build"
   },

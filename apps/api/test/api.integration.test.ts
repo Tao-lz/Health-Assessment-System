@@ -275,6 +275,22 @@ describe.skipIf(!databaseUrl)('assessment API integration', () => {
     expect(preview.body).not.toContain('dimensionScores');
     expect(preview.body).not.toContain('recommendations');
 
+    const membershipBeforePayment = await app.inject({
+      method: 'GET',
+      url: '/api/v1/me/membership',
+      headers: { cookie },
+    });
+    expect(membershipBeforePayment.statusCode).toBe(200);
+    expect(membershipBeforePayment.json().account).toMatchObject({
+      userId,
+      userType: 'GUEST',
+      subscription: {
+        isActive: false,
+        status: 'INACTIVE',
+        planCode: null,
+      },
+    });
+
     const paymentPayload = {
       assessmentId,
       planCode: 'FULL_REPORT',
@@ -339,6 +355,20 @@ describe.skipIf(!databaseUrl)('assessment API integration', () => {
       'REDUCE_SUGARY_DRINKS',
     );
 
+    const membershipAfterPayment = await app.inject({
+      method: 'GET',
+      url: '/api/v1/me/membership',
+      headers: { cookie },
+    });
+    expect(membershipAfterPayment.json().account).toMatchObject({
+      userId,
+      subscription: {
+        isActive: true,
+        status: 'ACTIVE',
+        planCode: 'FULL_REPORT',
+      },
+    });
+
     const deniedAdminAccess = await app.inject({
       method: 'GET',
       url: '/api/v1/admin/users',
@@ -390,6 +420,15 @@ describe.skipIf(!databaseUrl)('assessment API integration', () => {
       headers: { cookie },
     });
     expect(previewAfterCancel.json().accessLevel).toBe('PREVIEW');
+    const membershipAfterCancel = await app.inject({
+      method: 'GET',
+      url: '/api/v1/me/membership',
+      headers: { cookie },
+    });
+    expect(membershipAfterCancel.json().account.subscription).toMatchObject({
+      isActive: false,
+      status: 'CANCELLED',
+    });
 
     const reactivateMembership = await app.inject({
       method: 'PATCH',
@@ -409,6 +448,12 @@ describe.skipIf(!databaseUrl)('assessment API integration', () => {
       headers: { cookie },
     });
     expect(fullAfterGrant.json().accessLevel).toBe('FULL');
+    const membershipAfterGrant = await app.inject({
+      method: 'GET',
+      url: '/api/v1/me/membership',
+      headers: { cookie },
+    });
+    expect(membershipAfterGrant.json().account.subscription.isActive).toBe(true);
 
     const auditLogs = await app.inject({
       method: 'GET',
@@ -424,6 +469,12 @@ describe.skipIf(!databaseUrl)('assessment API integration', () => {
       headers: { cookie },
     });
     expect(noDraft.json()).toEqual({ assessment: null });
+
+    const anonymousMembership = await app.inject({
+      method: 'GET',
+      url: '/api/v1/me/membership',
+    });
+    expect(anonymousMembership.statusCode).toBe(401);
   });
 
   it('handles out-of-order steps, stale duplicates and incomplete submission safely', async () => {

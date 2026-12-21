@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AccountStatus from '../components/AccountStatus.vue';
 import BrandMark from '../components/BrandMark.vue';
 import SiteFooter from '../components/SiteFooter.vue';
 
@@ -30,9 +31,12 @@ const principles = [
           <a href="#how-it-works">如何工作</a>
           <a href="#principles">数据原则</a>
         </nav>
-        <RouterLink class="button button--small button--ink" to="/assessment">
-          开始测评
-        </RouterLink>
+        <div class="home-nav__actions">
+          <AccountStatus />
+          <RouterLink class="button button--small button--ink" to="/assessment">
+            开始测评
+          </RouterLink>
+        </div>
       </div>
     </header>
 

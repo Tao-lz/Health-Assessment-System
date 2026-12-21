@@ -122,6 +122,18 @@ export interface ResultPresentation {
   };
 }
 
+export interface CurrentAccount {
+  userId: string;
+  userType: 'GUEST' | 'REGISTERED';
+  subscription: {
+    isActive: boolean;
+    status: 'ACTIVE' | 'INACTIVE' | 'EXPIRED' | 'CANCELLED';
+    planCode: string | null;
+    startsAt: string | null;
+    expiresAt: string | null;
+  };
+}
+
 export interface ApiErrorPayload {
   error?: {
     code?: string;

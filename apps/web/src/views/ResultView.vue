@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
+import AccountStatus from '../components/AccountStatus.vue';
 import BrandMark from '../components/BrandMark.vue';
 import ForecastChart from '../components/ForecastChart.vue';
 import SiteFooter from '../components/SiteFooter.vue';
 import { ApiError, api } from '../lib/api';
+import { useMembershipStore } from '../stores/membership';
 import type { ResultPresentation } from '../types';
 
 const route = useRoute();
+const membership = useMembershipStore();
 const presentation = ref<ResultPresentation | null>(null);
 const loading = ref(true);
 const paying = ref(false);
@@ -129,6 +132,7 @@ async function unlockReport() {
   try {
     await api.mockPay(assessmentId.value, presentation.value.paywall.planCode);
     presentation.value = await api.getResult(assessmentId.value);
+    await membership.refresh();
     showPayModal.value = false;
     window.scrollTo({ top: 0, behavior: 'smooth' });
   } catch (cause) {
@@ -172,12 +176,15 @@ onUnmounted(() => {
     <header class="assessment-header">
       <div class="container assessment-header__inner">
         <BrandMark />
-        <RouterLink class="result-header__home" to="/">
-          返回首页
-          <svg viewBox="0 0 20 20" aria-hidden="true">
-            <path d="M4 10h11M11 5l5 5-5 5" />
-          </svg>
-        </RouterLink>
+        <div class="header-tools">
+          <AccountStatus />
+          <RouterLink class="result-header__home" to="/">
+            返回首页
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M4 10h11M11 5l5 5-5 5" />
+            </svg>
+          </RouterLink>
+        </div>
       </div>
     </header>
 

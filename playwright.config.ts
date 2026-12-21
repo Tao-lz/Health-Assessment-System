@@ -5,6 +5,9 @@ const databaseUrl =
   process.env.DATABASE_URL ??
   'postgres://postgres@localhost:55432/health_test';
 const externalBaseUrl = process.env.E2E_BASE_URL;
+const testApiPort = 3100;
+const testWebPort = 5273;
+const localBaseUrl = `http://127.0.0.1:${testWebPort}`;
 
 export default defineConfig({
   testDir: './e2e',
@@ -13,7 +16,7 @@ export default defineConfig({
   retries: process.env.CI ? 2 : 0,
   reporter: [['list']],
   use: {
-    baseURL: externalBaseUrl ?? 'http://127.0.0.1:5173',
+    baseURL: externalBaseUrl ?? localBaseUrl,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
@@ -32,25 +35,31 @@ export default defineConfig({
         webServer: [
           {
             command: 'npm run serve -w @health/api',
-            url: 'http://127.0.0.1:3000/api/v1/health',
-            reuseExistingServer: !process.env.CI,
+            url: `http://127.0.0.1:${testApiPort}/api/v1/health`,
+            reuseExistingServer: false,
             timeout: 120_000,
             env: {
               ...process.env,
               DATABASE_URL: databaseUrl,
+              PORT: String(testApiPort),
               NODE_ENV: 'test',
               ENABLE_MOCK_PAY: 'true',
-              CORS_ORIGIN: 'http://127.0.0.1:5173,http://localhost:5173',
+              CORS_ORIGIN: `${localBaseUrl},http://localhost:${testWebPort}`,
               ADMIN_EMAIL: process.env.E2E_ADMIN_EMAIL ?? 'admin@e2e.local',
               ADMIN_PASSWORD:
                 process.env.E2E_ADMIN_PASSWORD ?? 'e2e-admin-password-2026',
             },
           },
           {
-            command: 'npm run dev -w @health/web',
-            url: 'http://127.0.0.1:5173',
-            reuseExistingServer: !process.env.CI,
+            command: `npm run dev -w @health/web -- --port ${testWebPort} --bypass-lock`,
+            url: localBaseUrl,
+            reuseExistingServer: false,
             timeout: 120_000,
+            env: {
+              ...process.env,
+              VITE_PORT: String(testWebPort),
+              VITE_API_TARGET: `http://127.0.0.1:${testApiPort}`,
+            },
           },
         ],
       }),

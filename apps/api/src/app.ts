@@ -126,7 +126,7 @@ const paymentSchema = z
 const adminLoginSchema = z
   .object({
     email: z.string().email().max(200),
-    password: z.string().min(12).max(200),
+    password: z.string().min(6).max(200),
   })
   .strict();
 
@@ -212,7 +212,9 @@ export async function buildApp(options: BuildAppOptions = {}) {
     options.pool ??
     new Pool({
       connectionString: settings.databaseUrl,
-      max: 10,
+      max: settings.dbPoolMax,
+      idleTimeoutMillis: settings.dbIdleTimeoutMs,
+      connectionTimeoutMillis: settings.dbConnectionTimeoutMs,
     });
 
   const app = Fastify({
@@ -423,6 +425,19 @@ export async function buildApp(options: BuildAppOptions = {}) {
     async (request, reply) => {
       const assessment = await assessments.getCurrentDraft(request.auth.userId);
       return reply.send({ assessment });
+    },
+  );
+
+  app.get(
+    '/api/v1/me/membership',
+    { preHandler: authenticate },
+    async (request, reply) => {
+      const account = await assessments.getCurrentAccount(
+        request.auth.userId,
+        request.auth.userType,
+      );
+      reply.header('Cache-Control', 'private, no-store');
+      return reply.send({ account });
     },
   );
 

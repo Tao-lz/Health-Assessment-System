@@ -77,6 +77,13 @@ test('completes, resumes, unlocks and preserves the full assessment report', asy
   await expect(
     page.getByRole('heading', { name: /你的健康基线/ }),
   ).toBeVisible();
+  const accountTrigger = page.locator('.account-status__trigger');
+  await expect(accountTrigger).toContainText('非会员');
+  await accountTrigger.click();
+  const accountPopover = page.getByRole('dialog', { name: '当前账号信息' });
+  await expect(accountPopover).toContainText('用户 UUID');
+  await expect(accountPopover).toContainText('PREVIEW');
+  await accountTrigger.click();
   await expect(page.getByText('预测曲线已锁定')).toBeVisible();
 
   await page.getByRole('button', { name: /解锁完整报告/ }).click();
@@ -116,6 +123,7 @@ test('completes, resumes, unlocks and preserves the full assessment report', asy
     page.getByRole('heading', { name: '你的健康基线报告' }),
   ).toBeVisible();
   await expect(page.getByText('完整报告已解锁')).toBeVisible();
+  await expect(page.locator('.account-status__trigger')).toContainText('有效会员');
 
   await page.goto('/admin');
   await expect(page.getByRole('heading', { name: '会员管理后台' })).toBeVisible();
@@ -151,6 +159,7 @@ test('completes, resumes, unlocks and preserves the full assessment report', asy
 
   await page.goto(resultUrl);
   await expect(page.getByRole('button', { name: /解锁完整报告/ })).toBeVisible();
+  await expect(page.locator('.account-status__trigger')).toContainText('非会员');
   await expect(
     page.getByRole('heading', { name: '你的健康基线报告' }),
   ).toHaveCount(0);

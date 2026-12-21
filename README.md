@@ -17,6 +17,7 @@
 - 模拟支付 `/api/v1/pay`，幂等写入支付记录并激活会员
 - 解锁前支付确认弹窗，只有再次确认支付后才会调用支付接口
 - 会员与免费用户共用结果接口，由服务端权限策略选择响应字段
+- 网站顶部“当前账号”区域，实时显示用户 UUID、账号类型、会员状态和到期时间
 - 独立管理员账号、Session Cookie、登录限流和操作审计日志
 - `/admin` 会员管理页面，可搜索用户并开通、取消、过期会员
 - 响应式首页、7 步测评页、预览结果页、四维评分与图表完整报告页
@@ -30,9 +31,10 @@
 Copy-Item .env.example .env
 docker compose up -d db
 npm install
-npm run db:migrate
 npm run dev
 ```
+
+`npm run dev` 会先等待 PostgreSQL 可连接，自动执行幂等数据库迁移，然后同时启动 API 和 Vue。这样可以避免数据库尚未就绪时 API 先退出，而 Vite 一直报 `ECONNREFUSED 127.0.0.1:3000`。
 
 开发地址：
 
@@ -46,7 +48,7 @@ npm run dev
 
 ```text
 邮箱：admin@heng.local
-密码：change-this-admin-password
+密码：123456
 ```
 
 生产环境必须通过环境变量替换这组账号，且不要把真实密码提交到仓库。
@@ -143,6 +145,7 @@ GitHub Actions 工作流位于 [`.github/workflows/ci.yml`](.github/workflows/ci
 | --- | --- | --- |
 | `GET` | `/health` | 数据库联通与 API 健康检查 |
 | `POST` | `/sessions/guest` | 创建或取得游客会话 |
+| `GET` | `/me/membership` | 获取当前浏览器用户的实时会员状态与有效期 |
 | `GET` | `/assessments/current` | 恢复当前草稿 |
 | `POST` | `/assessments` | 幂等创建或取得草稿 |
 | `GET` | `/assessments/:id` | 取得本人测评 |
@@ -166,6 +169,106 @@ GitHub Actions 工作流位于 [`.github/workflows/ci.yml`](.github/workflows/ci
 分步保存和提交请求都带 `expectedRevision`。版本不一致返回 `409 REVISION_CONFLICT`，以阻止旧页面覆盖新数据。
 
 管理员接口不使用普通用户 Cookie。管理员登录后使用独立的 `health_admin_session` HttpOnly Cookie，路径限定为 `/api/v1/admin`，采用 `SameSite=Strict`，并在每次请求时查询服务端 Session。人工修改会员不需要生成模拟支付记录，但必须填写原因，服务端会在同一事务中写入 `admin_audit_logs`。
+
+## Vercel 全栈部署
+
+仓库已包含 Vercel 原生模式，不需要 Docker Compose 或自购服务器：
+
+- `vercel.json` 构建 `apps/web/dist`；
+- `api/[...path].ts` 把 `/api/*` 交给同一个 Fastify 应用；
+- Vercel 提供 HTTPS 和 `*.vercel.app` 域名；
+- PostgreSQL 使用 Neon、Supabase 等外部托管数据库。
+
+### 1. 创建外部 PostgreSQL
+
+创建数据库后复制连接地址。运行中的应用建议使用该平台的连接池地址；迁移时如果平台提供直连地址，则单独设置 `MIGRATION_DATABASE_URL`。
+
+在本地执行一次迁移：
+
+```powershell
+$env:MIGRATION_DATABASE_URL="postgresql://user:password@host/database?sslmode=require"
+npm run db:migrate
+```
+
+迁移不能在 Vercel Function 冷启动中执行，否则多个实例会重复争抢迁移事务。
+
+### 2. 配置 Vercel 环境变量
+
+在 Vercel 项目 Settings → Environment Variables 添加：
+
+```env
+NODE_ENV=production
+DATABASE_URL=postgresql://user:password@pooled-host/database?sslmode=require
+COOKIE_SECURE=true
+CORS_ORIGIN=https://你的项目.vercel.app
+ADMIN_EMAIL=admin@你的域名
+ADMIN_PASSWORD=换成高强度密码
+ENABLE_MOCK_PAY=true
+DB_POOL_MAX=2
+DB_IDLE_TIMEOUT_MS=10000
+DB_CONNECTION_TIMEOUT_MS=10000
+```
+
+`ENABLE_MOCK_PAY=true` 只用于当前验收。接入真实支付后必须设为 `false`。不要把 `123456` 用作公网管理员密码。
+
+Vercel CLI 部署可以使用 `vercel env pull` 把环境变量下载到本地；不要提交含真实数据库密码的 `.env`。
+
+### 3. 构建与部署
+
+`vercel.json` 已配置：
+
+```text
+Install Command:   npm ci --include=dev
+Build Command:     npm run build -w @health/web
+Output Directory:  apps/web/dist
+Function:          api/**/*.ts
+```
+
+推送 `main` 后 Vercel 自动构建。部署成功后先检查：
+
+```text
+https://你的项目.vercel.app
+https://你的项目.vercel.app/api/v1/health
+```
+
+第二个地址必须返回：
+
+```json
+{"status":"ok","service":"health-assessment-api"}
+```
+
+如果只有页面能打开而 `/api/v1/health` 返回 404，说明 Function 没有进入构建产物；如果返回 503，则优先检查 `DATABASE_URL`、数据库是否休眠以及迁移是否执行。
+
+### 4. 生成验收 Session
+
+部署后可自动创建两个完整测评账号：一个保持非会员，一个调用 `/pay` 成为会员。脚本会输出对应的 HttpOnly Session Cookie、用户 ID、测评 ID 和报告 URL：
+
+```powershell
+$env:APP_URL="https://你的项目.vercel.app"
+npm run acceptance:sessions
+```
+
+可把输出的 Session 用于交付物中的已支付测试会话，并通过以下方式比较权限：
+
+```powershell
+curl.exe "https://你的项目.vercel.app/api/v1/assessments/测评ID/result" `
+  -H "Cookie: health_session=非会员Session"
+
+curl.exe "https://你的项目.vercel.app/api/v1/assessments/测评ID/result" `
+  -H "Cookie: health_session=已支付Session"
+```
+
+第一次响应应为 `PREVIEW`，第二次应为 `FULL`。重新调用支付时需带新的 `Idempotency-Key`：
+
+```powershell
+curl.exe -X POST "https://你的项目.vercel.app/api/v1/pay" `
+  -H "Content-Type: application/json" `
+  -H "Cookie: health_session=Session值" `
+  -H "Idempotency-Key: acceptance-payment-001" `
+  -d '{"assessmentId":"测评ID","planCode":"FULL_REPORT"}'
+```
+
+Vercel Serverless 的内存限流只覆盖单个实例，验收可以接受；正式商业运营前应换用共享存储限流。Vercel Hobby 方案仅面向非商业项目，商业发布前应确认平台套餐条款。
 
 ## Docker 部署
 

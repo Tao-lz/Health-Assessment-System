@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
+import AccountStatus from '../components/AccountStatus.vue';
 import BrandMark from '../components/BrandMark.vue';
 import ProgressSteps from '../components/ProgressSteps.vue';
 import { ApiError } from '../lib/api';
@@ -427,11 +428,14 @@ onMounted(initialize);
     <header class="assessment-header">
       <div class="container assessment-header__inner">
         <BrandMark />
-        <div class="assessment-header__status">
-          <svg viewBox="0 0 20 20" aria-hidden="true">
-            <path d="M5 10.5 8.2 14 15 7" />
-          </svg>
-          进度自动保存
+        <div class="header-tools">
+          <div class="assessment-header__status">
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M5 10.5 8.2 14 15 7" />
+            </svg>
+            进度自动保存
+          </div>
+          <AccountStatus />
         </div>
       </div>
     </header>
