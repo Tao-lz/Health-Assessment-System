@@ -4,6 +4,13 @@
 
 一个可测试、可部署的健康测评网站。前端使用 Vue 3 + TypeScript，后端使用 Node.js + Fastify + TypeScript，数据持久化到 PostgreSQL。
 
+线上验收地址：https://healthassessmentsystem.vercel.app
+
+交付文档：
+
+- [数据库 Schema 与 ER 图](docs/database-schema.md)
+- [AI 使用复盘与方案否决记录](docs/ai-reflection.md)
+
 ## 已实现能力
 
 - 游客 Session 与 HttpOnly Cookie，不要求在请求中传递用户 ID
@@ -200,8 +207,8 @@ npm run db:migrate
 NODE_ENV=production
 DATABASE_URL=postgresql://user:password@pooled-host/database?sslmode=require
 COOKIE_SECURE=true
-CORS_ORIGIN=https://你的项目.vercel.app
-ADMIN_EMAIL=admin@你的域名
+CORS_ORIGIN=https://healthassessmentsystem.vercel.app
+ADMIN_EMAIL=admin@heng.local
 ADMIN_PASSWORD=换成高强度密码
 ENABLE_MOCK_PAY=true
 DB_POOL_MAX=2
@@ -227,8 +234,8 @@ Function:          api/index.ts
 推送 `main` 后 Vercel 自动构建。部署成功后先检查：
 
 ```text
-https://你的项目.vercel.app
-https://你的项目.vercel.app/api/v1/health
+https://healthassessmentsystem.vercel.app
+https://healthassessmentsystem.vercel.app/api/v1/health
 ```
 
 第二个地址必须返回：
@@ -244,28 +251,28 @@ https://你的项目.vercel.app/api/v1/health
 部署后可自动创建两个完整测评账号：一个保持非会员，一个调用 `/pay` 成为会员。脚本会输出对应的 HttpOnly Session Cookie、用户 ID、测评 ID 和报告 URL：
 
 ```powershell
-$env:APP_URL="https://你的项目.vercel.app"
+$env:APP_URL="https://healthassessmentsystem.vercel.app"
 npm run acceptance:sessions
 ```
 
 可把输出的 Session 用于交付物中的已支付测试会话，并通过以下方式比较权限：
 
 ```powershell
-curl.exe "https://你的项目.vercel.app/api/v1/assessments/测评ID/result" `
-  -H "Cookie: health_session=非会员Session"
+curl.exe "https://healthassessmentsystem.vercel.app/api/v1/assessments/<ASSESSMENT_ID>/result" `
+  -H "Cookie: health_session=<UNPAID_SESSION_TOKEN>"
 
-curl.exe "https://你的项目.vercel.app/api/v1/assessments/测评ID/result" `
-  -H "Cookie: health_session=已支付Session"
+curl.exe "https://healthassessmentsystem.vercel.app/api/v1/assessments/<ASSESSMENT_ID>/result" `
+  -H "Cookie: health_session=<PAID_SESSION_TOKEN>"
 ```
 
 第一次响应应为 `PREVIEW`，第二次应为 `FULL`。重新调用支付时需带新的 `Idempotency-Key`：
 
 ```powershell
-curl.exe -X POST "https://你的项目.vercel.app/api/v1/pay" `
+curl.exe -X POST "https://healthassessmentsystem.vercel.app/api/v1/pay" `
   -H "Content-Type: application/json" `
-  -H "Cookie: health_session=Session值" `
+  -H "Cookie: health_session=<SESSION_TOKEN>" `
   -H "Idempotency-Key: acceptance-payment-001" `
-  -d '{"assessmentId":"测评ID","planCode":"FULL_REPORT"}'
+  -d '{"assessmentId":"<ASSESSMENT_ID>","planCode":"FULL_REPORT"}'
 ```
 
 Vercel Serverless 的内存限流只覆盖单个实例，验收可以接受；正式商业运营前应换用共享存储限流。Vercel Hobby 方案仅面向非商业项目，商业发布前应确认平台套餐条款。
