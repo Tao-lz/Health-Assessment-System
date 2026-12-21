@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import handler, {
   closeVercelAppForTests,
-} from '../../../api/[...path].js';
+} from '../../../api/index.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
 
@@ -38,6 +38,12 @@ describe.skipIf(!databaseUrl)('Vercel API function adapter', () => {
       status: 'ok',
       service: 'health-assessment-api',
     });
+
+    const rewrittenHealth = await fetch(
+      `${baseUrl}/api/index?rewritePath=v1/health`,
+    );
+    expect(rewrittenHealth.status).toBe(200);
+    expect(await rewrittenHealth.json()).toMatchObject({ status: 'ok' });
 
     const guest = await fetch(`${baseUrl}/api/v1/sessions/guest`, {
       method: 'POST',

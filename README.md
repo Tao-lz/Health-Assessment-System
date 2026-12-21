@@ -175,7 +175,7 @@ GitHub Actions 工作流位于 [`.github/workflows/ci.yml`](.github/workflows/ci
 仓库已包含 Vercel 原生模式，不需要 Docker Compose 或自购服务器：
 
 - `vercel.json` 构建 `apps/web/dist`；
-- `api/[...path].ts` 把 `/api/*` 交给同一个 Fastify 应用；
+- `api/index.ts` 配合 Vercel rewrite，把 `/api/*` 交给同一个 Fastify 应用；
 - Vercel 提供 HTTPS 和 `*.vercel.app` 域名；
 - PostgreSQL 使用 Neon、Supabase 等外部托管数据库。
 

@@ -26,11 +26,23 @@ export async function closeVercelAppForTests() {
   if (app) await app.close();
 }
 
+function restoreOriginalApiUrl(request: IncomingMessage) {
+  if (!request.url) return;
+  const url = new URL(request.url, 'http://localhost');
+  const rewrittenPath = url.searchParams.get('rewritePath');
+  if (!rewrittenPath) return;
+
+  url.searchParams.delete('rewritePath');
+  const query = url.searchParams.toString();
+  request.url = `/api/${rewrittenPath.replace(/^\/+/, '')}${query ? `?${query}` : ''}`;
+}
+
 export default async function handler(
   request: IncomingMessage,
   response: ServerResponse,
 ) {
   try {
+    restoreOriginalApiUrl(request);
     const app = await getApp();
 
     await new Promise<void>((resolve, reject) => {
